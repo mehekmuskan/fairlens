@@ -44,7 +44,7 @@ class Settings:
         or None
     )
 
-    max_upload_bytes: int = field(default_factory=lambda: _int_env("FAIRLENS_MAX_UPLOAD_MB", 50) * 1024 * 1024)
+    max_upload_bytes: int = field(default_factory=lambda: _int_env("FAIRLENS_MAX_UPLOAD_MB", 4) * 1024 * 1024)
     max_rows: int = field(default_factory=lambda: _int_env("FAIRLENS_MAX_ROWS", 1_000_000))
     max_columns: int = 500
     max_groups: int = 200

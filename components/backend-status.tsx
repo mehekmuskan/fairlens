@@ -38,7 +38,7 @@ export function BackendStatus({ compact = false }: { compact?: boolean }) {
       </span>
       <span className="text-xs leading-relaxed text-muted-foreground">
         {isDemoMode
-          ? 'Showing sample results. Set NEXT_PUBLIC_FAIRLENS_API_URL to connect your FastAPI service.'
+          ? 'Showing sample results (demo mode enabled).'
           : 'Python FastAPI analysis engine'}
         {data?.version ? ` · v${data.version}` : ''}
       </span>

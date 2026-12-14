@@ -89,7 +89,7 @@ function demoReportBlob(analysis: FairnessAnalysis, format: ReportFormat): Blob 
 export const api = {
   health(): Promise<HealthResponse> {
     if (isDemoMode) return Promise.resolve({ status: 'demo' })
-    return request<HealthResponse>('/health')
+    return request<HealthResponse>('/api/health')
   },
 
   getStats(): Promise<DashboardStats> {
@@ -110,7 +110,7 @@ export const api = {
   createAnalysis(file: File, config: AnalysisConfig): Promise<FairnessAnalysis> {
     if (isDemoMode) {
       return Promise.reject(
-        new ApiError('Demo mode: set NEXT_PUBLIC_FAIRLENS_API_URL to run analyses on your own data.', 503),
+        new ApiError('Demo mode is enabled. Disable NEXT_PUBLIC_FAIRLENS_DEMO_MODE to run analyses on your own data.', 503),
       )
     }
     const body = new FormData()

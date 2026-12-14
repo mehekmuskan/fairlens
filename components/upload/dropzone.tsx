@@ -29,7 +29,7 @@ export function Dropzone({
       return
     }
     if (candidate.size > MAX_UPLOAD_BYTES) {
-      onError('That file is larger than 50 MB.')
+      onError('That file is larger than 4 MB.')
       return
     }
     onFile(candidate)
@@ -83,7 +83,7 @@ export function Dropzone({
       </span>
       <span className="flex flex-col gap-1">
         <span className="font-medium">Drag and drop your CSV here</span>
-        <span className="text-sm text-muted-foreground">or click to browse · up to 50 MB</span>
+        <span className="text-sm text-muted-foreground">or click to browse · up to 4 MB</span>
       </span>
       <input
         ref={inputRef}
