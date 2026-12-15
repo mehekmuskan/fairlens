@@ -13,7 +13,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app import storage
-from app.config import settings
+from app.config import _default_data_dir, settings
 from app.main import app
 
 
@@ -190,6 +190,24 @@ class FairLensBackendTests(unittest.TestCase):
             self.assertIsNotNone(storage.get_analysis(analysis_id))
             self.assertEqual(len(storage.list_analyses()), 1)
             self.assertEqual(storage.stats().total_analyses, 1)
+
+    def test_vercel_runtime_defaults_to_tmp_and_startup_survives_readonly(self) -> None:
+        with patch.dict(os.environ, {"VERCEL": "1"}, clear=False):
+            os.environ.pop("FAIRLENS_DATA_DIR", None)
+            self.assertEqual(_default_data_dir(), Path("/tmp/fairlens-data"))
+
+        # Even if data_dir points to a read-only/unwritable location, startup purge must not crash.
+        with patch.object(Path, "iterdir", side_effect=OSError(30, "Read-only file system")):
+            (self.tmp_dir / "uploads").mkdir(parents=True, exist_ok=True)
+            storage.purge_expired_uploads()
+
+        # Lifespan startup with missing uploads dir must not create /var/task/data or raise.
+        missing_dir = self.tmp_dir / "nonexistent-data-dir"
+        object.__setattr__(settings, "data_dir", missing_dir)
+        with TestClient(app) as client:
+            resp = client.get("/api/health")
+            self.assertEqual(resp.status_code, 200)
+        self.assertFalse(missing_dir.exists())
 
 
 if __name__ == "__main__":

@@ -26,10 +26,23 @@ def _list_env(name: str, default: list[str]) -> list[str]:
     return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
 
 
+def _is_vercel_runtime() -> bool:
+    return bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+
+
+def _default_data_dir() -> Path:
+    raw = os.getenv("FAIRLENS_DATA_DIR")
+    if raw:
+        return Path(raw)
+    if _is_vercel_runtime():
+        return Path("/tmp/fairlens-data")
+    return BACKEND_ROOT / "data"
+
+
 @dataclass(frozen=True)
 class Settings:
     version: str = "1.0.0"
-    data_dir: Path = field(default_factory=lambda: Path(os.getenv("FAIRLENS_DATA_DIR", BACKEND_ROOT / "data")))
+    data_dir: Path = field(default_factory=_default_data_dir)
 
     cors_origins: list[str] = field(
         default_factory=lambda: _list_env(

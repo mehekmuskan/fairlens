@@ -1,5 +1,6 @@
 """FairLens API entrypoint. Run with: uvicorn app.main:app --reload --port 8000"""
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -9,10 +10,15 @@ from app import storage
 from app.config import settings
 from app.routers import analyses, health, upload
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    storage.purge_expired_uploads()
+    try:
+        storage.purge_expired_uploads()
+    except Exception as exc:  # pragma: no cover - defensive startup guard
+        logger.warning("Skipping startup upload purge: %s", exc)
     yield
 
 

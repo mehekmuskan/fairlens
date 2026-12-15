@@ -6,6 +6,7 @@ back to local file-based storage under `settings.data_dir` for local development
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import threading
@@ -17,8 +18,10 @@ from typing import Any
 
 import httpx
 
-from app.config import settings
+from app.config import _is_vercel_runtime, settings
 from app.schemas import AnalysisSummary, DashboardStats, FairnessAnalysis
+
+logger = logging.getLogger(__name__)
 
 _ID_PATTERN = re.compile(r"^[a-f0-9]{12,32}$")
 _lock = threading.Lock()
@@ -167,20 +170,36 @@ def purge_expired_uploads() -> None:
     cutoff = time.time() - settings.upload_ttl_seconds
     token = _blob_token()
     if token:
-        expired_urls: list[str] = []
-        for item in _blob_list(token, "uploads/"):
-            uploaded_at = item.get("uploadedAt")
-            if not uploaded_at:
-                continue
-            ts = datetime.fromisoformat(str(uploaded_at).replace("Z", "+00:00")).timestamp()
-            if ts < cutoff and item.get("url"):
-                expired_urls.append(str(item["url"]))
-        _blob_delete(token, expired_urls)
+        try:
+            expired_urls: list[str] = []
+            for item in _blob_list(token, "uploads/"):
+                uploaded_at = item.get("uploadedAt")
+                if not uploaded_at:
+                    continue
+                ts = datetime.fromisoformat(str(uploaded_at).replace("Z", "+00:00")).timestamp()
+                if ts < cutoff and item.get("url"):
+                    expired_urls.append(str(item["url"]))
+            _blob_delete(token, expired_urls)
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("Could not purge expired Vercel Blob uploads: %s", exc)
         return
 
-    for path in _dir("uploads").iterdir():
-        if path.stat().st_mtime < cutoff:
-            path.unlink(missing_ok=True)
+    if _is_vercel_runtime():
+        logger.warning(
+            "BLOB_READ_WRITE_TOKEN is not set; using ephemeral %s fallback. "
+            "Uploads and analyses will not persist across serverless invocations.",
+            settings.data_dir,
+        )
+
+    uploads_dir = settings.data_dir / "uploads"
+    if not uploads_dir.exists():
+        return
+    try:
+        for path in uploads_dir.iterdir():
+            if path.stat().st_mtime < cutoff:
+                path.unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("Could not purge local uploads in %s: %s", uploads_dir, exc)
 
 
 def save_analysis(analysis: FairnessAnalysis) -> None:
