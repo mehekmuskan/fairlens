@@ -117,13 +117,18 @@ class FairLensBackendTests(unittest.TestCase):
         timestamps: dict[str, str] = {}
 
         def handler(request: httpx.Request) -> httpx.Response:
-            self.assertEqual(request.headers.get("authorization"), "Bearer vercel_blob_rw_test_token")
+            self.assertEqual(request.headers.get("authorization"), "Bearer vercel_blob_rw_store123_secret")
             url_str = str(request.url)
 
-            if request.method == "PUT" and url_str.startswith(f"{storage.BLOB_API_BASE}/"):
+            if request.method == "PUT" and url_str.startswith(f"{storage.BLOB_API_BASE}/?"):
                 self.assertEqual(request.headers.get("x-api-version"), storage.BLOB_API_VERSION)
+                self.assertEqual(request.headers.get("x-vercel-blob-store-id"), "store123")
+                self.assertEqual(request.headers.get("x-vercel-blob-access"), "private")
                 self.assertEqual(request.headers.get("x-add-random-suffix"), "0")
-                pathname = url_str[len(storage.BLOB_API_BASE) + 1 :]
+                self.assertEqual(request.headers.get("x-allow-overwrite"), "1")
+                self.assertTrue(request.headers.get("x-content-type"))
+                pathname = request.url.params.get("pathname", "")
+                self.assertTrue(pathname)
                 store[pathname] = (request.content, request.headers.get("content-type", "application/octet-stream"))
                 timestamps.setdefault(pathname, fresh_ts)
                 blob_url = f"https://store123.public.blob.vercel-storage.com/{pathname}"
@@ -160,7 +165,7 @@ class FairLensBackendTests(unittest.TestCase):
             return httpx.Response(404)
 
         mock_client = httpx.Client(transport=httpx.MockTransport(handler))
-        with patch.dict(os.environ, {"BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_test_token"}), patch.object(
+        with patch.dict(os.environ, {"BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_store123_secret"}), patch.object(
             storage, "_client", return_value=mock_client
         ):
             dataset_id = storage.save_upload(SAMPLE_CSV, "blob.csv")
@@ -208,6 +213,30 @@ class FairLensBackendTests(unittest.TestCase):
             resp = client.get("/api/health")
             self.assertEqual(resp.status_code, 200)
         self.assertFalse(missing_dir.exists())
+
+    def test_vercel_blob_put_defaults_to_private_and_handles_400(self) -> None:
+        calls: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append(request.headers.get("x-vercel-blob-access", ""))
+            return httpx.Response(200, json={"url": "https://store123.private.blob.vercel-storage.com/a.json"})
+
+        os.environ.pop("FAIRLENS_BLOB_ACCESS", None)
+        with patch.object(storage, "_client", return_value=httpx.Client(transport=httpx.MockTransport(handler))):
+            storage._blob_put("vercel_blob_rw_store123_secret", "analyses/a.json", b"{}", "application/json")
+        self.assertEqual(calls, ["private"])
+
+        with patch.dict(os.environ, {"FAIRLENS_BLOB_ACCESS": "public"}):
+            with patch.object(storage, "_client", return_value=httpx.Client(transport=httpx.MockTransport(handler))):
+                storage._blob_put("vercel_blob_rw_store123_secret", "analyses/a.json", b"{}", "application/json")
+        self.assertEqual(calls, ["private", "public"])
+
+        def bad_request_handler(_: httpx.Request) -> httpx.Response:
+            return httpx.Response(400, json={"error": {"message": "Invalid pathname"}})
+
+        with patch.object(storage, "_client", return_value=httpx.Client(transport=httpx.MockTransport(bad_request_handler))):
+            with self.assertRaises(httpx.HTTPStatusError):
+                storage._blob_put("vercel_blob_rw_store123_secret", "bad//path", b"{}", "application/json")
 
 
 if __name__ == "__main__":

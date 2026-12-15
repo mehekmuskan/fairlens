@@ -44,30 +44,51 @@ def _client() -> httpx.Client:
     return _http_client
 
 
+def _store_id(token: str) -> str:
+    parts = token.split("_")
+    return parts[3] if len(parts) > 3 else ""
+
+
 def _blob_headers(token: str, extra: dict[str, str] | None = None) -> dict[str, str]:
     headers = {
         "Authorization": f"Bearer {token}",
         "x-api-version": BLOB_API_VERSION,
     }
+    store_id = _store_id(token)
+    if store_id:
+        headers["x-vercel-blob-store-id"] = store_id
     if extra:
         headers.update(extra)
     return headers
 
 
 def _blob_put(token: str, pathname: str, content: bytes, content_type: str) -> None:
+    configured_access = (os.getenv("FAIRLENS_BLOB_ACCESS") or "").strip().lower()
+    access = configured_access if configured_access in ("public", "private") else "private"
+
     response = _client().put(
-        f"{BLOB_API_BASE}/{pathname}",
+        f"{BLOB_API_BASE}/",
+        params={"pathname": pathname},
         content=content,
         headers=_blob_headers(
             token,
             {
                 "Content-Type": content_type,
+                "x-content-type": content_type,
+                "x-vercel-blob-access": access,
                 "x-add-random-suffix": "0",
                 "x-allow-overwrite": "1",
             },
         ),
     )
-    response.raise_for_status()
+    if response.is_error:
+        logger.error(
+            "Vercel Blob PUT failed for %s (%s): %s",
+            pathname,
+            response.status_code,
+            response.text,
+        )
+        response.raise_for_status()
 
 
 def _blob_list(token: str, prefix: str) -> list[dict[str, Any]]:
